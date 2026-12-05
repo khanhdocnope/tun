@@ -1389,6 +1389,7 @@
 
       let addedFiles = 0;
       let completed = 0;
+      let lastErrorReason = "";
 
       function isValidImageBlob(b) {
         if (!b || b.size < 512) return false;
@@ -1458,8 +1459,43 @@
                   break;
                 }
               }
-            } catch (_) {}
+            } catch (err) {
+              lastErrorReason = `Fetch: ${err.message || "CORS/CSP"}`;
+            }
           }
+        }
+
+        // Lớp 2b: Thử nạp lại qua thẻ <img> crossOrigin="anonymous" (vượt CSP connect-src nếu img-src cho phép)
+        if (!blob && p.src && /^https?:\/\//i.test(p.src)) {
+          try {
+            const sep = p.src.includes("?") ? "&" : "?";
+            const corsImgUrl = `${p.src}${sep}_cors=${Date.now()}`;
+            blob = await new Promise((resolve) => {
+              const img = new Image();
+              img.crossOrigin = "anonymous";
+              img.referrerPolicy = "no-referrer";
+              const timer = setTimeout(() => resolve(null), 10000);
+              img.onload = () => {
+                clearTimeout(timer);
+                try {
+                  if (img.naturalWidth >= 50 && img.naturalHeight >= 50) {
+                    const c = document.createElement("canvas");
+                    c.width = img.naturalWidth;
+                    c.height = img.naturalHeight;
+                    c.getContext("2d").drawImage(img, 0, 0);
+                    c.toBlob((b) => resolve(isValidImageBlob(b) ? b : null), "image/jpeg", 0.95);
+                    return;
+                  }
+                } catch (_) {}
+                resolve(null);
+              };
+              img.onerror = () => {
+                clearTimeout(timer);
+                resolve(null);
+              };
+              img.src = corsImgUrl;
+            });
+          } catch (_) {}
         }
 
         // Lớp 3: Fallback qua API Proxy của Manga Studio (vượt rào CORS & Anti-hotlink của CDN, retry 1 lần)
@@ -1474,8 +1510,13 @@
                   blob = candidate;
                   break;
                 }
+                lastErrorReason = `Proxy trả về dữ liệu không hợp lệ (${candidate.type || "unknown"}, ${candidate.size}B)`;
+              } else {
+                lastErrorReason = `Proxy HTTP ${resp.status}`;
               }
-            } catch (_) {}
+            } catch (err) {
+              lastErrorReason = `Proxy lỗi kết nối/CSP (${err.message || "Blocked"})`;
+            }
             if (attempt === 0) await new Promise((r) => setTimeout(r, 400));
           }
         }
@@ -1501,7 +1542,11 @@
       if (addedFiles === 0) {
         if (progressBar) progressBar.style.width = "0%";
         updateScanStatus("Lỗi tải ảnh");
-        showToast("Không thể tải được ảnh nào do CDN chặn và proxy không khả dụng!");
+        console.warn("[MangaExtractor] Tất cả ảnh đều thất bại. Nguyên nhân cuối:", lastErrorReason, "scriptOrigin:", scriptOrigin);
+        showToast(
+          `Không tải được ảnh nào (${lastErrorReason || "CDN/CORS chặn"}). Hãy thử bấm "Copy link" hoặc "Gửi sang Manga Studio"!`,
+          6000
+        );
         return;
       }
 
