@@ -1390,64 +1390,104 @@
       let addedFiles = 0;
       let completed = 0;
 
-      // Hàm trích xuất / tải 1 ảnh với 3 lớp fallback an toàn
-      async function fetchSingleImage(p, idx) {
-        const filename = `${String(idx + 1).padStart(3, "0")}.jpg`;
+      function isValidImageBlob(b) {
+        if (!b || b.size < 512) return false;
+        const t = (b.type || "").toLowerCase();
+        return !t || t.startsWith("image/") || t === "application/octet-stream";
+      }
 
-        if (p.dataUrl) {
+      function extFromBlob(b) {
+        const t = (b?.type || "").toLowerCase();
+        if (t.includes("png")) return "png";
+        if (t.includes("webp")) return "webp";
+        if (t.includes("gif")) return "gif";
+        return "jpg";
+      }
+
+      // Hàm trích xuất / tải 1 ảnh với 3 lớp fallback an toàn + kiểm tra dữ liệu thực
+      async function fetchSingleImage(p, idx) {
+        const numPrefix = String(idx + 1).padStart(3, "0");
+
+        if (p.dataUrl && p.dataUrl.includes(",")) {
           try {
-            const base64Data = p.dataUrl.split(",")[1];
-            zip.file(filename, base64Data, { base64: true });
-            addedFiles++;
-            return;
+            const [header, base64Data] = p.dataUrl.split(",", 2);
+            if (base64Data && base64Data.length >= 512) {
+              const ext = header.includes("png") ? "png" : header.includes("webp") ? "webp" : "jpg";
+              zip.file(`${numPrefix}.${ext}`, base64Data, { base64: true });
+              addedFiles++;
+              return;
+            }
           } catch (_) {}
         }
 
         let blob = null;
 
-        // Lớp 1: Thử trích xuất từ DOM img canvas nếu không bị tainted VÀ chưa bị recycled
+        // Lớp 1: Thử trích xuất từ DOM img canvas nếu đã nạp thật (naturalWidth >= 50) & không tainted
         if (p.domElement && p.domElement.complete) {
+          const nw = p.domElement.naturalWidth || 0;
+          const nh = p.domElement.naturalHeight || 0;
           const curDomSrc = p.domElement.currentSrc || p.domElement.src;
           const isMatchingDom = !p.src || !curDomSrc || normalizeUrlKey(curDomSrc) === normalizeUrlKey(p.src);
-          if (isMatchingDom) {
+          if (nw >= 50 && nh >= 50 && isMatchingDom) {
             try {
               const canvas = document.createElement("canvas");
-              canvas.width = p.domElement.naturalWidth || p.domElement.width;
-              canvas.height = p.domElement.naturalHeight || p.domElement.height;
+              canvas.width = nw;
+              canvas.height = nh;
               const ctx = canvas.getContext("2d");
-              ctx.drawImage(p.domElement, 0, 0);
-              blob = await new Promise((res, rej) => {
+              ctx.drawImage(p.domElement, 0, 0, nw, nh);
+              const candidate = await new Promise((res, rej) => {
                 canvas.toBlob((b) => (b ? res(b) : rej()), "image/jpeg", 0.95);
               });
+              if (isValidImageBlob(candidate)) blob = candidate;
             } catch (_) {}
           }
         }
 
-        // Lớp 2: Thử fetch trực tiếp
-        if (!blob) {
-          try {
-            const resp = await fetch(p.src);
-            if (resp.ok) blob = await resp.blob();
-          } catch (_) {}
+        // Lớp 2: Thử fetch trực tiếp với cache: "no-store" (tránh Chrome dùng cache non-CORS của thẻ <img>)
+        if (!blob && p.src) {
+          for (const fetchOpts of [
+            { mode: "cors", cache: "no-store" },
+            { mode: "cors", cache: "no-store", referrerPolicy: "no-referrer" },
+          ]) {
+            try {
+              const resp = await fetch(p.src, fetchOpts);
+              if (resp.ok) {
+                const candidate = await resp.blob();
+                if (isValidImageBlob(candidate)) {
+                  blob = candidate;
+                  break;
+                }
+              }
+            } catch (_) {}
+          }
         }
 
-        // Lớp 3: Fallback qua API Proxy của Manga Studio (vượt rào CORS & Anti-hotlink của CDN)
-        if (!blob && scriptOrigin) {
-          try {
-            const proxyUrl = `${scriptOrigin}/api/proxy-image?url=${encodeURIComponent(p.src)}&referer=${encodeURIComponent(window.location.href)}`;
-            const resp = await fetch(proxyUrl);
-            if (resp.ok) blob = await resp.blob();
-          } catch (_) {}
+        // Lớp 3: Fallback qua API Proxy của Manga Studio (vượt rào CORS & Anti-hotlink của CDN, retry 1 lần)
+        if (!blob && scriptOrigin && p.src && /^https?:\/\//i.test(p.src)) {
+          const proxyUrl = `${scriptOrigin}/api/proxy-image?url=${encodeURIComponent(p.src)}&referer=${encodeURIComponent(window.location.href)}`;
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              const resp = await fetch(proxyUrl);
+              if (resp.ok) {
+                const candidate = await resp.blob();
+                if (isValidImageBlob(candidate)) {
+                  blob = candidate;
+                  break;
+                }
+              }
+            } catch (_) {}
+            if (attempt === 0) await new Promise((r) => setTimeout(r, 400));
+          }
         }
 
-        if (blob) {
-          zip.file(filename, blob);
+        if (isValidImageBlob(blob)) {
+          zip.file(`${numPrefix}.${extFromBlob(blob)}`, blob);
           addedFiles++;
         }
       }
 
-      // Tải song song với Concurrency = 6 để vừa nhanh vừa không nghẽn mạng
-      const CONCURRENCY = 6;
+      // Tải song song với Concurrency = 4 để tránh CDN rate-limit (429/403)
+      const CONCURRENCY = 4;
       for (let i = 0; i < selected.length; i += CONCURRENCY) {
         const chunk = selected.slice(i, i + CONCURRENCY);
         await Promise.all(chunk.map((p, offset) => fetchSingleImage(p, i + offset)));
@@ -1526,8 +1566,15 @@
 
       if (progressBar) progressBar.style.width = "0%";
       updateScanStatus("Sẵn sàng");
-      const mbSize = (blob.size / (1024 * 1024)).toFixed(1);
-      showToast(`Đã tải về ${downloadName} (${mbSize} MB)!`, 4000);
+      const sizeLabel = blob.size >= 1024 * 102
+        ? `${(blob.size / (1024 * 1024)).toFixed(1)} MB`
+        : `${Math.max(1, Math.round(blob.size / 1024))} KB`;
+      const failedCount = selected.length - addedFiles;
+      if (failedCount > 0) {
+        showToast(`Đã tải ${addedFiles}/${selected.length} ảnh vào ${downloadName} (${sizeLabel}) — ${failedCount} ảnh bị CDN chặn!`, 5500);
+      } else {
+        showToast(`Đã tải về ${downloadName} (${addedFiles} ảnh, ${sizeLabel})!`, 4000);
+      }
     } catch (err) {
       console.error(err);
       showToast(`Lỗi tạo ZIP: ${err.message}`);
