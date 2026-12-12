@@ -87,9 +87,13 @@ export function unloadCardImage(card) {
 }
 
   export function applySettingsToUI() {
+    if (el.selectApiProvider) el.selectApiProvider.value = state.settings.provider || 'gemini';
     el.selectEngine.value = state.settings.model;
     el.inputGeminiApiKey.value = state.settings.apiKey;
     if (el.inputGeminiApiKey2) el.inputGeminiApiKey2.value = state.settings.apiKey2;
+    if (el.inputXkiroModel) el.inputXkiroModel.value = state.settings.xkiroModel;
+    if (el.inputXkiroApiKey) el.inputXkiroApiKey.value = state.settings.xkiroApiKey;
+    if (el.selectXkiroReasoning) el.selectXkiroReasoning.value = state.settings.xkiroReasoning || 'low';
     el.selectTone.value = state.settings.tone;
     if (el.inputGlossary) el.inputGlossary.value = state.settings.glossary || '';
     el.toggleSkipSFX.checked = state.settings.skipSFX;
@@ -112,6 +116,35 @@ export function unloadCardImage(card) {
       el.btnModeWebtoon.classList.toggle('active', state.settings.readingOrder === 'webtoon');
     }
 
+    updateProviderUI();
+  }
+
+  // Cập nhật giao diện theo provider đang chọn (Gemini / xKiro).
+  // providerOverride dùng khi người dùng đổi select nhưng chưa bấm Lưu.
+  export function updateProviderUI(providerOverride) {
+    const provider = providerOverride || state.settings.provider || 'gemini';
+    const isXkiro = provider === 'xkiro';
+
+    if (el.geminiSettingsGroup) el.geminiSettingsGroup.style.display = isXkiro ? 'none' : '';
+    if (el.xkiroSettingsGroup) el.xkiroSettingsGroup.style.display = isXkiro ? '' : 'none';
+
+    if (isXkiro) {
+      if (el.currentModelBadge) {
+        el.currentModelBadge.textContent = `${state.settings.xkiroModel || 'subquadratic/subq-savant-1.4:free'} · xKiro (1 luồng)`;
+        el.currentModelBadge.style.background = 'rgba(139, 92, 246, 0.18)';
+        el.currentModelBadge.style.color = '#c4b5fd';
+        el.currentModelBadge.style.borderColor = 'rgba(139, 92, 246, 0.4)';
+      }
+      if (el.quotaSpeedText) el.quotaSpeedText.textContent = '1 luồng (xKiro)';
+      if (el.quotaDailyText) el.quotaDailyText.textContent = 'Theo hạn mức gói tài khoản xKiro';
+      if (el.quotaExternalLink) {
+        el.quotaExternalLink.href = 'https://xkiro.com/dashboard';
+        if (el.quotaExternalLinkText) el.quotaExternalLinkText.textContent = 'Xem xKiro Dashboard';
+      }
+      if (el.quotaSafetyLine) el.quotaSafetyLine.innerHTML = '• <b>Cơ chế an toàn:</b> Tự động thử lại khi gặp 429/5xx.';
+      return;
+    }
+
     const activeKeys = getActiveKeys();
     const isDual = activeKeys.length >= 2;
 
@@ -130,15 +163,125 @@ export function unloadCardImage(card) {
       if (el.quotaSpeedText) el.quotaSpeedText.textContent = '15 lượt / phút (1 luồng)';
       if (el.quotaDailyText) el.quotaDailyText.textContent = '500 trang truyện / ngày (RPD)';
     }
+    if (el.quotaExternalLink) {
+      el.quotaExternalLink.href = 'https://aistudio.google.com/app/plan_information';
+      if (el.quotaExternalLinkText) el.quotaExternalLinkText.textContent = 'Xem Google AI Studio';
+    }
+    if (el.quotaSafetyLine) el.quotaSafetyLine.innerHTML = '• <b>Cơ chế an toàn:</b> Tự động đảo Key khi chạm ngưỡng giới hạn (429/503).';
+  }
+
+  // Tải danh mục model xKiro động từ GET /v1/models (qua proxy /api/xkiro-models)
+  let xkiroModelsLoaded = false;
+  let xkiroModels = [];
+
+  export async function loadXkiroModels(force = false) {
+    if (xkiroModelsLoaded && !force) return xkiroModels;
+    xkiroModelsLoaded = true;
+    try {
+      const res = await fetch('/api/xkiro-models');
+      const data = await res.json();
+      xkiroModels = Array.isArray(data.models) ? data.models : [];
+    } catch (err) {
+      console.warn('[BatchStudio] Không tải được danh mục model xKiro:', err);
+      xkiroModels = [];
+    }
+    renderXkiroModelOptions();
+    return xkiroModels;
+  }
+
+  function renderXkiroModelOptions() {
+    if (el.xkiroModelList) {
+      // Chỉ gợi ý các model nhận ảnh (Vision) vì OCR/dịch cần đọc trang truyện.
+      const visionModels = xkiroModels.filter((m) => m && m.id && m.vision !== false);
+      el.xkiroModelList.innerHTML = visionModels.map((m) => {
+        const tier = m.accessTier ? ` · ${m.accessTier}` : '';
+        return `<option value="${escapeHtml(m.id)}" label="${escapeHtml((m.name || m.id) + tier)}"></option>`;
+      }).join('');
+    }
+    updateXkiroModelHint();
+  }
+
+  const REASONING_LABELS = {
+    none: 'none (Tắt suy nghĩ)',
+    minimal: 'minimal',
+    low: 'low (Khuyên dùng - mặc định)',
+    medium: 'medium',
+    high: 'high',
+    xhigh: 'xhigh',
+    max: 'max',
+    on: 'on (luôn bật)',
+    off: 'off (tắt)',
+    adaptive: 'adaptive (tự động)'
+  };
+
+  // Dựng lại danh sách mức suy nghĩ theo đúng model đang chọn (dữ liệu từ /v1/models).
+  function renderXkiroReasoningOptions(levels, preferred) {
+    if (!el.selectXkiroReasoning) return;
+    const list = Array.isArray(levels) && levels.length
+      ? levels
+      : ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
+    const current = preferred || el.selectXkiroReasoning.value;
+    el.selectXkiroReasoning.innerHTML = list
+      .map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(REASONING_LABELS[v] || v)}</option>`)
+      .join('');
+    el.selectXkiroReasoning.value = list.includes(current) ? current : (list.includes('low') ? 'low' : list[0]);
+  }
+
+  export function updateXkiroModelHint() {
+    if (!el.xkiroModelHint) return;
+    const id = (el.inputXkiroModel && el.inputXkiroModel.value.trim()) || state.settings.xkiroModel;
+    const meta = xkiroModels.find((m) => m.id === id);
+    if (!meta) {
+      el.xkiroModelHint.innerHTML = 'Mặc định: <b>subquadratic/subq-savant-1.4:free</b> (Vision + Reasoning). Danh sách model được tải động từ xKiro.';
+      return;
+    }
+    const bits = [];
+    if (meta.vision) bits.push('Vision');
+    if (meta.reasoning) bits.push('Reasoning');
+    if (meta.accessTier) bits.push(meta.accessTier);
+    if (meta.contextLength) bits.push(`${Math.round(meta.contextLength / 1000)}K context`);
+    if (Array.isArray(meta.reasoningLevels) && meta.reasoningLevels.length) {
+      bits.push(`mức suy nghĩ hỗ trợ: ${meta.reasoningLevels.join('/')}`);
+    }
+    el.xkiroModelHint.textContent = `${meta.name || meta.id}${bits.length ? ' · ' + bits.join(' · ') : ''}`;
+
+    // Đồng bộ select mức suy nghĩ với khả năng thật của model.
+    if (el.selectXkiroReasoning) {
+      if (meta.reasoning === false) {
+        el.selectXkiroReasoning.disabled = true;
+        el.selectXkiroReasoning.value = 'none';
+      } else {
+        el.selectXkiroReasoning.disabled = false;
+        if (Array.isArray(meta.reasoningLevels) && meta.reasoningLevels.length) {
+          renderXkiroReasoningOptions(meta.reasoningLevels, el.selectXkiroReasoning.value);
+        }
+      }
+    }
   }
 
   // Bind UI Events
 
   export function saveSettings() {
+    if (el.selectApiProvider) {
+      state.settings.provider = el.selectApiProvider.value === 'xkiro' ? 'xkiro' : 'gemini';
+      localStorage.setItem('manga_api_provider', state.settings.provider);
+    }
     state.settings.model = el.selectEngine.value;
     state.settings.apiKey = el.inputGeminiApiKey.value.trim();
     if (el.inputGeminiApiKey2) {
       state.settings.apiKey2 = el.inputGeminiApiKey2.value.trim();
+    }
+    if (el.inputXkiroModel) {
+      state.settings.xkiroModel = el.inputXkiroModel.value.trim() || 'subquadratic/subq-savant-1.4:free';
+      localStorage.setItem('manga_xkiro_model', state.settings.xkiroModel);
+    }
+    if (el.inputXkiroApiKey) {
+      state.settings.xkiroApiKey = el.inputXkiroApiKey.value.trim();
+      localStorage.setItem('manga_xkiro_api_key', state.settings.xkiroApiKey);
+    }
+    if (el.selectXkiroReasoning) {
+      state.settings.xkiroReasoning = el.selectXkiroReasoning.value || 'low';
+      localStorage.setItem('manga_xkiro_reasoning', state.settings.xkiroReasoning);
     }
     state.settings.tone = el.selectTone.value;
     if (el.inputGlossary) {

@@ -4,6 +4,10 @@ const multer = require("multer");
 const {
   getAllGeminiApiKeys,
   callGeminiWithFallback,
+  getXkiroApiKey,
+  callXkiroWithFallback,
+  XKIRO_DEFAULT_MODEL,
+  XKIRO_DEFAULT_REASONING,
   buildOcrPrompt,
   buildTranslatePrompt,
   buildCombinedPrompt,
@@ -104,24 +108,34 @@ module.exports = async (req, res) => {
       });
     }
 
-    // 3. Quản lý Gemini API Keys
+    // 3. Quản lý API Key theo nhà cung cấp (Gemini mặc định, hoặc xKiro)
+    const apiProvider = body.apiProvider === "xkiro" ? "xkiro" : "gemini";
     const clientKey = body.apiKey;
     const clientKey2 = body.apiKey2;
     const preferredKey = body.preferredKey;
+    const xkiroClientKey = body.xkiroApiKey || "";
 
-    let allKeys = getAllGeminiApiKeys(clientKey, clientKey2);
-    if (preferredKey && preferredKey.trim()) {
-      const pk = preferredKey.trim();
-      allKeys = [pk, ...allKeys.filter((k) => k !== pk)];
-    }
+    let allKeys = [];
+    if (apiProvider === "gemini") {
+      allKeys = getAllGeminiApiKeys(clientKey, clientKey2);
+      if (preferredKey && preferredKey.trim()) {
+        const pk = preferredKey.trim();
+        allKeys = [pk, ...allKeys.filter((k) => k !== pk)];
+      }
 
-    if (allKeys.length === 0) {
+      if (allKeys.length === 0) {
+        return res.status(400).json({
+          error: "Chưa có Gemini API Key! Vui lòng cấu hình API_KEY_GEMINI trong .env hoặc nhập trong Cài đặt.",
+        });
+      }
+    } else if (!getXkiroApiKey(xkiroClientKey)) {
       return res.status(400).json({
-        error: "Chưa có Gemini API Key! Vui lòng cấu hình API_KEY_GEMINI trong .env hoặc nhập trong Cài đặt.",
+        error: "Chưa có xKiro API Key! Vui lòng nhập trong Cài đặt hoặc cấu hình XKIRO_API_KEY trong .env.",
       });
     }
 
-    const modelName = body.model || "gemini-3.1-flash-lite";
+    const modelName = body.model || (apiProvider === "xkiro" ? XKIRO_DEFAULT_MODEL : "gemini-3.1-flash-lite");
+    const reasoningEffort = body.reasoningEffort || XKIRO_DEFAULT_REASONING;
     const sourceLang = body.sourceLang || "ja";
     const targetLang = body.targetLang || "vi";
     const tone = body.tone || "natural";
@@ -134,7 +148,9 @@ module.exports = async (req, res) => {
     const cacheKey = computeDeduplicationHash(
       imageBuffer || (body.text_jp || body.existingOcr || body.text || ""),
       {
+        provider: apiProvider,
         model: modelName,
+        reasoning: apiProvider === "xkiro" ? reasoningEffort : "",
         sourceLang,
         targetLang,
         mode,
@@ -167,8 +183,27 @@ module.exports = async (req, res) => {
       ? { inline_data: { mime_type: mimeType, data: base64Image } }
       : null;
 
-    // Helper gọi Gemini có rate limit & retry
-    async function callGemini(promptText, generationConfig = {}) {
+    // Helper gọi model theo provider đang chọn (Gemini hoặc xKiro), có rate limit & retry
+    async function callModel(promptText, generationConfig = {}) {
+      if (apiProvider === "xkiro") {
+        // Chỉ ép JSON object cho Unified Spatial (đầu ra là object).
+        // Chế độ combined trả JSON array nên để prompt dẫn dắt, parser tự xử lý.
+        const jsonMode = generationConfig.responseMimeType === "application/json" && mode === "unified_spatial";
+        const out = await callXkiroWithFallback({
+          model: modelName,
+          apiKey: xkiroClientKey,
+          promptText,
+          imageBase64: base64Image,
+          mimeType,
+          reasoningEffort,
+          temperature: generationConfig.temperature,
+          jsonMode
+        });
+        modelUsedFinal = out.modelUsed;
+        keyUsedIndex = 0;
+        return out.text;
+      }
+
       const parts = [{ text: promptText }];
       if (imagePart) parts.push(imagePart);
 
@@ -185,7 +220,7 @@ module.exports = async (req, res) => {
     if (mode === "unified_spatial") {
       // 1-Pass Unified Vision Pipeline: Bounding Box 2D [0-1000] + Emotion + OCR + Dịch
       try {
-        const raw = await callGemini(
+        const raw = await callModel(
           buildUnifiedSpatialPrompt({ sourceLang, targetLang, skipSfx: skipSFX, readingOrder, tone, prevContext, glossary }),
           { temperature: 0.5, responseMimeType: "application/json" }
         );
@@ -200,7 +235,7 @@ module.exports = async (req, res) => {
         }
       } catch (errSpatial) {
         console.warn("[ai-vision] Unified Spatial lỗi, fallback sang combined prompt:", errSpatial.message);
-        const rawCombined = await callGemini(
+        const rawCombined = await callModel(
           buildCombinedPrompt({ sourceLang, targetLang, skipSfx: skipSFX, readingOrder, tone, prevContext, glossary }),
           { temperature: 0.6, responseMimeType: "application/json" }
         );
@@ -222,7 +257,7 @@ module.exports = async (req, res) => {
       }
     } else if (mode === "all") {
       // Combined OCR + Translate
-      const raw = await callGemini(
+      const raw = await callModel(
         buildCombinedPrompt({ sourceLang, targetLang, skipSfx: skipSFX, readingOrder, tone, prevContext, glossary }),
         { temperature: 0.6, responseMimeType: "application/json" }
       );
@@ -234,23 +269,23 @@ module.exports = async (req, res) => {
         bubblesOutput = parsed.lines;
       } else {
         // Fallback tuần tự: OCR trước rồi Dịch
-        const ocrRaw = await callGemini(buildOcrPrompt({ sourceLang, skipSfx: skipSFX, readingOrder }));
+        const ocrRaw = await callModel(buildOcrPrompt({ sourceLang, skipSfx: skipSFX, readingOrder }));
         ocrTextBlock = ocrRaw || "";
         if (ocrTextBlock.trim()) {
-          const transRaw = await callGemini(buildTranslatePrompt({ sourceLang, targetLang, tone, prevContext, glossary, ocrText: ocrTextBlock }));
+          const transRaw = await callModel(buildTranslatePrompt({ sourceLang, targetLang, tone, prevContext, glossary, ocrText: ocrTextBlock }));
           viTextBlock = transRaw || "";
         }
       }
     } else if (mode === "ocr_only") {
       // Chỉ nhận diện OCR (Tương thích thay thế cho /api/ocr)
-      const ocrRaw = await callGemini(buildOcrPrompt({ sourceLang, skipSfx: skipSFX, readingOrder }));
+      const ocrRaw = await callModel(buildOcrPrompt({ sourceLang, skipSfx: skipSFX, readingOrder }));
       ocrTextBlock = ocrRaw || "";
     } else if (mode === "translate_only") {
       // Chỉ dịch văn bản (Tương thích thay thế cho /api/translate-text)
       if (!ocrTextBlock.trim()) {
         return res.status(400).json({ error: "Không tìm thấy nội dung văn bản để dịch." });
       }
-      const transRaw = await callGemini(buildTranslatePrompt({ sourceLang, targetLang, tone, prevContext, glossary, ocrText: ocrTextBlock }));
+      const transRaw = await callModel(buildTranslatePrompt({ sourceLang, targetLang, tone, prevContext, glossary, ocrText: ocrTextBlock }));
       viTextBlock = transRaw || "";
     }
 

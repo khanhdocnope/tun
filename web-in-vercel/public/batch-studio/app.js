@@ -9,6 +9,9 @@ import { runCleanQueue, runBatchQueue, runSelectedSteps, updateProcessAllLabel }
 import {
   applySettingsToUI,
   saveSettings,
+  updateProviderUI,
+  updateXkiroModelHint,
+  loadXkiroModels,
   closeLightbox,
   renderBatchView,
   updateCardDOM,
@@ -264,8 +267,15 @@ import {
     // Settings Modal
     el.btnSettings.addEventListener('click', () => {
       applySettingsToUI();
+      loadXkiroModels();
       el.settingsModal.style.display = 'flex';
     });
+    if (el.selectApiProvider) {
+      el.selectApiProvider.addEventListener('change', () => updateProviderUI(el.selectApiProvider.value));
+    }
+    if (el.inputXkiroModel) {
+      el.inputXkiroModel.addEventListener('input', updateXkiroModelHint);
+    }
     el.btnCloseSettings.addEventListener('click', () => el.settingsModal.style.display = 'none');
     el.btnCancelSettings.addEventListener('click', () => el.settingsModal.style.display = 'none');
     el.btnSaveSettings.addEventListener('click', saveSettings);

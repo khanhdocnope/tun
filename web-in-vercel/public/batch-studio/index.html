@@ -345,6 +345,16 @@
         </div>
         <div class="modal-body">
           <div class="form-group">
+            <label for="selectApiProvider">Nhà cung cấp API (OCR + Dịch)</label>
+            <select id="selectApiProvider" class="form-control">
+              <option value="gemini" selected>Google Gemini (Mặc định)</option>
+              <option value="xkiro">xKiro (OpenAI-compatible)</option>
+            </select>
+            <small class="form-hint">Mỗi nhà cung cấp có cấu hình model &amp; key riêng, được giữ lại khi chuyển qua lại.</small>
+          </div>
+
+          <div id="geminiSettingsGroup">
+          <div class="form-group">
             <label for="selectEngine">Model Gemini Ưu Tiên (Tự động Smart Fallback khi bận)</label>
             <select id="selectEngine" class="form-control">
               <option value="gemini-3.1-flash-lite" selected>Gemini 3.1 Flash Lite (Khuyên dùng: Hạn mức cao nhất 500 trang/ngày, 15 RPM)</option>
@@ -368,6 +378,38 @@
             </label>
             <input type="password" id="inputGeminiApiKey2" class="form-control" placeholder="Nhập Key thứ 2 để tự động chạy song song 2 luồng (X2 tốc độ)">
             <small class="form-hint" style="color: #38bdf8;"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-1px; margin-right:3px;"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg><b>Mẹo x2 tốc độ:</b> Key 2 nên thuộc Google Cloud Project khác để nhân đôi lên <b>30 RPM & 1.000 trang/ngày</b>.</small>
+          </div>
+          </div>
+
+          <div id="xkiroSettingsGroup" style="display:none;">
+            <div class="form-group">
+              <label for="inputXkiroModel">Model xKiro</label>
+              <input type="text" id="inputXkiroModel" class="form-control" list="xkiroModelList" placeholder="vendor/model" autocomplete="off" value="subquadratic/subq-savant-1.4:free">
+              <datalist id="xkiroModelList"></datalist>
+              <small class="form-hint" id="xkiroModelHint">Mặc định: <b>subquadratic/subq-savant-1.4:free</b> (Vision + Reasoning). Danh sách model được tải động từ xKiro.</small>
+            </div>
+
+            <div class="form-group">
+              <label for="selectXkiroReasoning">Mức suy nghĩ (reasoning_effort)</label>
+              <select id="selectXkiroReasoning" class="form-control">
+                <option value="none">none (Tắt suy nghĩ)</option>
+                <option value="low" selected>low (Khuyên dùng - mặc định)</option>
+                <option value="medium">medium</option>
+                <option value="high">high</option>
+                <option value="xhigh">xhigh</option>
+                <option value="max">max</option>
+              </select>
+              <small class="form-hint">Mức càng cao càng chậm nhưng chính xác hơn. Mặc định <b>low</b>.</small>
+            </div>
+
+            <div class="form-group">
+              <label for="inputXkiroApiKey">
+                xKiro API Key
+                <span class="badge-env" id="xkiroEnvKeyBadge" style="background: rgba(99, 102, 241, 0.15); color: #818cf8;">Chưa cấu hình</span>
+              </label>
+              <input type="password" id="inputXkiroApiKey" class="form-control" placeholder="Để trống nếu đã cấu hình XKIRO_API_KEY trong .env" autocomplete="off">
+              <small class="form-hint">Lấy key tại <a href="https://xkiro.com/dashboard/api/keys" target="_blank" rel="noopener" style="color:#38bdf8;">xkiro.com/dashboard/api/keys</a>. Endpoint tương thích OpenAI: <code>https://api.xkiro.com/v1</code>.</small>
+            </div>
           </div>
 
           <div class="form-group">
@@ -461,12 +503,12 @@
           <div class="quota-info-card" id="quotaInfoCard">
             <div style="font-weight: 700; color: #a5b4fc; margin-bottom: 6px; display: flex; justify-content: space-between;">
               <span id="quotaCardTitle" style="display:flex; align-items:center; gap:6px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>Hạn mức hoạt động của bạn</span>
-              <a href="https://aistudio.google.com/app/plan_information" target="_blank" style="color: #38bdf8; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;">Xem Google AI Studio <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg></a>
+              <a id="quotaExternalLink" href="https://aistudio.google.com/app/plan_information" target="_blank" style="color: #38bdf8; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;"><span id="quotaExternalLinkText">Xem Google AI Studio</span> <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg></a>
             </div>
             <ul style="list-style: none; padding-left: 0; color: #cbd5e1; line-height: 1.6; font-size: 0.78rem;">
               <li id="quotaSpeedLine">• <b>Tốc độ xử lý:</b> <span id="quotaSpeedText">15 lượt / phút (1 luồng)</span></li>
               <li id="quotaDailyLine">• <b>Hạn mức ngày:</b> <span id="quotaDailyText">500 trang truyện / ngày (RPD)</span></li>
-              <li>• <b>Cơ chế an toàn:</b> Tự động đảo Key khi chạm ngưỡng giới hạn (429/503).</li>
+              <li id="quotaSafetyLine">• <b>Cơ chế an toàn:</b> Tự động đảo Key khi chạm ngưỡng giới hạn (429/503).</li>
             </ul>
           </div>
         </div>

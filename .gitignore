@@ -1,5 +1,7 @@
 .env
 **/.env
+node_modules/
+.vercel/
 Do-not-touch/
 __pycache__
 weights/
