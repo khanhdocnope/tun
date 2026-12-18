@@ -257,7 +257,8 @@ import { store } from './storage.js';
       // Tiêu đề trang: chỉ lấy tên file bỏ đuôi (1.webp -> 1), xuống dòng ngay
       const title = String(img.name || '').replace(/\.[^./\\]+$/, '');
       const body = lines.join('\n');
-      pageBlocks.push(body ? `${title}\n${body}` : title);
+      // Trang không có chữ thì bỏ qua, không in tiêu đề trống
+      if (body) pageBlocks.push(`${title}\n${body}`);
     });
 
     return pageBlocks.join('\n\n') + '\n';
