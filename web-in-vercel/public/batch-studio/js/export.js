@@ -254,12 +254,10 @@ import { store } from './storage.js';
           .filter(Boolean);
       }
 
+      // Tiêu đề trang: chỉ lấy tên file bỏ đuôi (1.webp -> 1), xuống dòng ngay
+      const title = String(img.name || '').replace(/\.[^./\\]+$/, '');
       const body = lines.join('\n');
-      if (body) {
-        pageBlocks.push(`=== ${img.name} ===\n${body}`);
-      } else {
-        pageBlocks.push(`=== ${img.name} ===`);
-      }
+      pageBlocks.push(body ? `${title}\n${body}` : title);
     });
 
     return pageBlocks.join('\n\n') + '\n';
