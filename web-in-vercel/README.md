@@ -41,21 +41,6 @@
 3. Trong mục **Root Directory**, chọn thư mục `web-in-vercel` và bấm **Deploy**!
 
 
-## Nhà cung cấp AI (Batch Studio)
-
-Trong **Cài đặt** của `/batch-studio` có thể chọn:
-
-* **Google Gemini** (mặc định): `gemini-3.1-flash-lite` / `gemini-3.5-flash-lite`, hỗ trợ 1-2 API key.
-* **xKiro** (OpenAI-compatible, `https://api.xkiro.com/v1`): mặc định model `subquadratic/subq-savant-1.4:free` với `reasoning_effort: low`, chạy 1 luồng. Danh sách model được tải động từ `GET /v1/models` qua proxy `/api/xkiro-models`.
-
-Cấu hình key qua giao diện hoặc `.env`:
-
-```bash
-XKIRO_API_KEY=...
-# XKIRO_MODEL=subquadratic/subq-savant-1.4:free
-# XKIRO_REASONING_EFFORT=low
-```
-
 ## Legacy (Giai đoạn 1)
 
 Batch Studio (`/batch-studio`) là "Chapter workspace" duy nhất cho dịch và tẩy chữ cả chapter. Hai tab cũ của trang chính (Dịch Bubble OCR, ZIP Batch) bị ẩn bởi `LEGACY_TABS = false`. Các file `api/vision.js`, `api/ocr.js`, `api/translate.js`, `api/batch-zip.js` là legacy (chỉ tab ẩn gọi). Xem `MIGRATION-CHAPTER-WORKSPACE.md`.

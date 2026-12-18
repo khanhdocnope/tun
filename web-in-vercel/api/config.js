@@ -1,11 +1,5 @@
 // Vercel Serverless Function: GET /api/config
-const {
-  getAllGeminiApiKeys,
-  getXkiroApiKey,
-  XKIRO_DEFAULT_MODEL,
-  XKIRO_DEFAULT_REASONING,
-  XKIRO_REASONING_LEVELS,
-} = require("./batch-helper");
+const { getAllGeminiApiKeys } = require("./batch-helper");
 
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -19,7 +13,6 @@ module.exports = async (req, res) => {
   const envKeys = getAllGeminiApiKeys();
   const hasEnvKey = envKeys.length > 0;
   const hasEnvKey2 = envKeys.length > 1;
-  const hasXkiroEnvKey = !!getXkiroApiKey();
 
   const liteModels = [
     "gemini-3.1-flash-lite",
@@ -30,12 +23,8 @@ module.exports = async (req, res) => {
     hasEnvKey,
     hasEnvKey2,
     envKeyCount: envKeys.length,
-    hasXkiroEnvKey,
     defaultModel: "gemini-3.1-flash-lite",
     liteModels,
-    defaultTone: "natural",
-    xkiroDefaultModel: XKIRO_DEFAULT_MODEL,
-    xkiroDefaultReasoning: XKIRO_DEFAULT_REASONING,
-    xkiroReasoningLevels: XKIRO_REASONING_LEVELS,
+    defaultTone: "natural"
   });
 };

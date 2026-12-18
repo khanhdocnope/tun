@@ -2,7 +2,7 @@
  * Manga Studio Batch - Backend APIs (OCR, Translation, Inpainting/Clean & File Loaders)
  */
 
-import { state, el, showToast, sleep, dataUrlToBuffer, bufferToDataUrl, readFileAsArrayBuffer, formatBytes, getActiveKeys, getActiveModel, CLEAN_MAX_ATTEMPTS, IMG_EXT_RE } from './state.js';
+import { state, el, showToast, sleep, dataUrlToBuffer, bufferToDataUrl, readFileAsArrayBuffer, formatBytes, getActiveKeys, CLEAN_MAX_ATTEMPTS, IMG_EXT_RE } from './state.js';
 import { store, scheduleSave, reportSaveFailure, nextSeq, persistNewPage } from './storage.js';
 import { updateCardDOM, renderBatchView } from './ui.js';
 import { getPrevContext } from './queue.js';
@@ -44,10 +44,6 @@ export function getBatchWebLama() {
       }
       if (el.envKeyBadge2) {
         el.envKeyBadge2.textContent = state.hasEnvKey2 ? 'Có sẵn từ .env' : 'Tùy chọn';
-      }
-      state.hasXkiroEnvKey = !!data.hasXkiroEnvKey;
-      if (el.xkiroEnvKeyBadge) {
-        el.xkiroEnvKeyBadge.textContent = state.hasXkiroEnvKey ? 'Có sẵn từ .env' : 'Chưa cấu hình';
       }
     } catch (err) {
       console.warn('Không thể kiểm tra /api/config:', err);
@@ -274,12 +270,9 @@ export function getBatchWebLama() {
         imageBase64: optimizedImage,
         mode: mode,
         existingOcr: item.ocrText,
-        model: getActiveModel(),
-        apiProvider: state.settings.provider,
+        model: state.settings.model,
         apiKey: state.settings.apiKey,
         apiKey2: state.settings.apiKey2,
-        xkiroApiKey: state.settings.xkiroApiKey,
-        reasoningEffort: state.settings.xkiroReasoning,
         preferredKey: preferredKey,
         tone: state.settings.tone,
         skipSFX: state.settings.skipSFX,
@@ -297,12 +290,9 @@ export function getBatchWebLama() {
         fd.append('image', blob, 'page.jpg');
         fd.append('mode', mode);
         fd.append('existingOcr', item.ocrText || '');
-        fd.append('model', getActiveModel());
-        fd.append('apiProvider', state.settings.provider);
+        fd.append('model', state.settings.model);
         fd.append('apiKey', state.settings.apiKey || '');
         fd.append('apiKey2', state.settings.apiKey2 || '');
-        fd.append('xkiroApiKey', state.settings.xkiroApiKey || '');
-        fd.append('reasoningEffort', state.settings.xkiroReasoning || 'low');
         if (preferredKey) fd.append('preferredKey', preferredKey);
         fd.append('tone', state.settings.tone);
         fd.append('skipSFX', String(state.settings.skipSFX));
@@ -382,12 +372,9 @@ export function getBatchWebLama() {
           text_jp: item.ocrText,
           existingOcr: item.ocrText,
           imageBase64: optimizedImage,
-          model: getActiveModel(),
-          apiProvider: state.settings.provider,
+          model: state.settings.model,
           apiKey: state.settings.apiKey,
           apiKey2: state.settings.apiKey2,
-          xkiroApiKey: state.settings.xkiroApiKey,
-          reasoningEffort: state.settings.xkiroReasoning,
           preferredKey: preferredKey,
           tone: state.settings.tone,
           readingOrder: state.settings.readingOrder,

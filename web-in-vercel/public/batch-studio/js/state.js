@@ -7,26 +7,13 @@
     isQueueRunning: false,
     stopQueueRequested: false,
     hasEnvKey: false,
-    hasXkiroEnvKey: false,
     settings: {
-      provider: (() => {
-        const p = localStorage.getItem('manga_api_provider');
-        return p === 'xkiro' ? 'xkiro' : 'gemini';
-      })(),
       model: (() => {
         const m = localStorage.getItem('manga_model');
         return (m === 'gemini-3.5-flash-lite') ? 'gemini-3.5-flash-lite' : 'gemini-3.1-flash-lite';
       })(),
       apiKey: localStorage.getItem('manga_api_key') || '',
       apiKey2: localStorage.getItem('manga_api_key_2') || '',
-      // xKiro (OpenAI-compatible): mặc định SubQ Savant 1.4 Free + reasoning low
-      xkiroModel: localStorage.getItem('manga_xkiro_model') || 'subquadratic/subq-savant-1.4:free',
-      xkiroApiKey: localStorage.getItem('manga_xkiro_api_key') || '',
-      xkiroReasoning: (() => {
-        const r = localStorage.getItem('manga_xkiro_reasoning');
-        const allowed = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'on', 'off', 'adaptive'];
-        return allowed.includes(r) ? r : 'low';
-      })(),
       tone: localStorage.getItem('manga_tone') || 'natural',
       readingOrder: localStorage.getItem('manga_reading_order') || 'manga',
       skipSFX: localStorage.getItem('manga_skip_sfx') !== 'false',
@@ -196,18 +183,6 @@
     btnCancelSettings: document.getElementById('btnCancelSettings'),
     btnSaveSettings: document.getElementById('btnSaveSettings'),
     selectEngine: document.getElementById('selectEngine'),
-    selectApiProvider: document.getElementById('selectApiProvider'),
-    geminiSettingsGroup: document.getElementById('geminiSettingsGroup'),
-    xkiroSettingsGroup: document.getElementById('xkiroSettingsGroup'),
-    inputXkiroModel: document.getElementById('inputXkiroModel'),
-    xkiroModelList: document.getElementById('xkiroModelList'),
-    xkiroModelHint: document.getElementById('xkiroModelHint'),
-    selectXkiroReasoning: document.getElementById('selectXkiroReasoning'),
-    inputXkiroApiKey: document.getElementById('inputXkiroApiKey'),
-    xkiroEnvKeyBadge: document.getElementById('xkiroEnvKeyBadge'),
-    quotaExternalLink: document.getElementById('quotaExternalLink'),
-    quotaExternalLinkText: document.getElementById('quotaExternalLinkText'),
-    quotaSafetyLine: document.getElementById('quotaSafetyLine'),
     inputGeminiApiKey: document.getElementById('inputGeminiApiKey'),
     inputGeminiApiKey2: document.getElementById('inputGeminiApiKey2'),
     selectTone: document.getElementById('selectTone'),
@@ -227,22 +202,6 @@
       if (state.hasEnvKey2) keys.push('__env_key_2__');
     }
     return keys;
-  }
-
-  export function getActiveModel() {
-    return state.settings.provider === 'xkiro'
-      ? (state.settings.xkiroModel || 'subquadratic/subq-savant-1.4:free')
-      : state.settings.model;
-  }
-
-  // Cấu hình runtime theo provider: Gemini (2 key -> 2 luồng, 1.8s/request)
-  // xKiro: 1 luồng duy nhất, nghỉ ngắn giữa các trang.
-  export function getProviderRuntime() {
-    if (state.settings.provider === 'xkiro') {
-      return { provider: 'xkiro', concurrency: 1, delayMs: 400 };
-    }
-    const keys = getActiveKeys();
-    return { provider: 'gemini', concurrency: keys.length >= 2 ? 2 : 1, delayMs: 1800 };
   }
 
   // ---------------------------------------------------------------------------

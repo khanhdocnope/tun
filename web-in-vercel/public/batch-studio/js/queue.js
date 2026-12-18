@@ -2,7 +2,7 @@
  * Manga Studio Batch - Queue Coordination & Concurrent Runners
  */
 
-import { state, el, showToast, sleep, getProviderRuntime, CLEAN_CONCURRENCY } from './state.js';
+import { state, el, showToast, sleep, getActiveKeys, CLEAN_CONCURRENCY } from './state.js';
 import { store, scheduleSave } from './storage.js';
 import { cleanSingleImage, processSingleImage, translateSingleText } from './api.js';
 import { updateCardDOM, updateFilterCounts, renderBatchView } from './ui.js';
@@ -85,9 +85,9 @@ import { updateCardDOM, updateFilterCounts, renderBatchView } from './ui.js';
     const total = queueItems.length;
     let nextIndex = 0;
 
-    const runtime = getProviderRuntime();
-    const concurrency = runtime.concurrency;
-    const isDual = concurrency >= 2;
+    const activeKeys = getActiveKeys();
+    const isDual = activeKeys.length >= 2;
+    const concurrency = isDual ? 2 : 1;
 
     // Worker function: each worker processes pages sequentially at 15 RPM
     async function worker(workerId, workerKey) {
@@ -114,9 +114,9 @@ import { updateCardDOM, updateFilterCounts, renderBatchView } from './ui.js';
         if (el.btnBottomProcessAllLabel) el.btnBottomProcessAllLabel.textContent = `Dừng lại (${completed}/${total})`;
         updateFilterCounts();
 
-        // Giãn cách theo provider: Gemini 1.8s/key (< 15 RPM), xKiro nghỉ ngắn.
+        // Delay 1.8s per worker to strictly maintain < 15 RPM per key
         if (!state.stopQueueRequested && nextIndex < total) {
-          await new Promise(r => setTimeout(r, runtime.delayMs));
+          await new Promise(r => setTimeout(r, 1800));
         }
       }
     }
@@ -129,9 +129,7 @@ import { updateCardDOM, updateFilterCounts, renderBatchView } from './ui.js';
         worker(1, key2)
       ]);
     } else {
-      // xKiro chỉ 1 luồng & 1 key; Gemini 1 key dùng key chính.
-      const singleKey = runtime.provider === 'xkiro' ? '' : (state.settings.apiKey || '');
-      await worker(0, singleKey);
+      await worker(0, state.settings.apiKey || '');
     }
 
     el.queueProgressFill.style.width = '100%';
